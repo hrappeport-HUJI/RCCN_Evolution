@@ -20,15 +20,19 @@ from rccn_evolution import (
 from rccn_evolution.rccn import _run_lag_times_batched_torch
 
 
-OLD_RCCN_SIM = Path("/Users/hrappeport/PycharmProjects/ScriptHub/ltee/RCCN_sim.py")
+OLD_RCCN_SIM_ENV = "RCCN_OLD_SIM_PATH"
 
 
 def _load_old_rccn_sim():
-    if not OLD_RCCN_SIM.exists():
-        pytest.skip(f"old RCCN_sim.py not found at {OLD_RCCN_SIM}")
-    spec = importlib.util.spec_from_file_location("old_rccn_sim_for_tests", OLD_RCCN_SIM)
+    old_rccn_sim = os.environ.get(OLD_RCCN_SIM_ENV)
+    if not old_rccn_sim:
+        pytest.skip(f"set {OLD_RCCN_SIM_ENV}=/path/to/RCCN_sim.py to run legacy equivalence tests")
+    old_rccn_sim_path = Path(old_rccn_sim)
+    if not old_rccn_sim_path.exists():
+        pytest.skip(f"old RCCN_sim.py not found at {old_rccn_sim_path}")
+    spec = importlib.util.spec_from_file_location("old_rccn_sim_for_tests", old_rccn_sim_path)
     if spec is None or spec.loader is None:
-        pytest.skip(f"could not import old RCCN_sim.py from {OLD_RCCN_SIM}")
+        pytest.skip(f"could not import old RCCN_sim.py from {old_rccn_sim_path}")
     module = importlib.util.module_from_spec(spec)
     old_numba = sys.modules.get("numba")
     old_numba_cuda = sys.modules.get("numba.cuda")

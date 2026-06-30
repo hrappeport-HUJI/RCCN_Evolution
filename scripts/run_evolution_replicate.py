@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -80,8 +79,6 @@ def main() -> None:
         "T_2": args.T_2,
         "rccn_params": rccn_params.__dict__,
         "evolution_config": config.__dict__,
-        "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
-        "slurm_array_task_id": os.environ.get("SLURM_ARRAY_TASK_ID"),
     }
     (out_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, sort_keys=True))
 

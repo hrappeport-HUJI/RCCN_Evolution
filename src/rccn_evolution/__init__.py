@@ -1,5 +1,7 @@
 """RCCN simulations and in-silico evolution."""
 
+__version__ = "0.1.0"
+
 from .rccn import (
     RCCNParameters,
     create_connection_matrix,
@@ -21,6 +23,7 @@ from .evolution import (
 )
 
 __all__ = [
+    "__version__",
     "RCCNParameters",
     "create_connection_matrix",
     "create_spins",

@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated paper and this repository."
+title: "RCCN Evolution"
+authors:
+  - family-names: "Rappeport"
+    given-names: "Hagai"
+version: "0.1.0"
+date-released: "2026-06-30"
+repository-code: "https://github.com/hrappeport-HUJI/RCCN_Evolution"
+preferred-citation:
+  type: article
+  title: "Adaptive Fragility: Evolution of Antibiotic Tolerance by Regulatory Network Disruption"
+  authors:
+    - family-names: "Rappeport"
+      given-names: "Hagai"

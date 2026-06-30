@@ -11,14 +11,35 @@ requires-python = ">=3.10"
 authors = [
   { name = "Hagai Rappeport" }
 ]
+keywords = [
+  "antibiotic tolerance",
+  "evolution",
+  "regulatory networks",
+  "RCCN",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 dependencies = [
-  "numpy>=1.23,<2",
+  "numpy>=1.23",
   "matplotlib>=3.7"
 ]
 
 [project.optional-dependencies]
 gpu = ["torch>=2"]
 dev = ["pytest>=7", "torch>=2"]
+
+[project.urls]
+Repository = "https://github.com/hrappeport-HUJI/RCCN_Evolution"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

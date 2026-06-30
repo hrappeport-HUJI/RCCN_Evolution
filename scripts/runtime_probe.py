@@ -15,7 +15,7 @@ import numpy as np
 from rccn_evolution import RCCNParameters, create_connection_matrix, simulate_lag_times
 
 
-def paper_like_topology(n_spins: int = 16_000, n_loops: int = 345) -> np.ndarray:
+def paper_like_topology(n_spins: int = 16_384, n_loops: int = 345) -> np.ndarray:
     """Make a deterministic topology with paper-like size and loop count."""
 
     if n_loops <= 0 or n_spins < n_loops:
@@ -99,7 +99,7 @@ def run_probe(args: argparse.Namespace) -> dict:
         "timings_seconds": [round(t, 4) for t in timings],
         "median_seconds": round(median_seconds, 4),
         "seconds_per_cycle_estimate": round(seconds_per_cycle, 2),
-        "hours_for_100_cycles_estimate": round(total_seconds / 3600, 3),
+        "hours_for_cycles_estimate": round(total_seconds / 3600, 3),
         "mean_lag": round(float(statistics.mean(lag_means)), 3),
         "p90_lag": round(float(statistics.mean(lag_p90s)), 3),
     }
@@ -111,7 +111,7 @@ def main() -> None:
     parser.add_argument("--device", default=None)
     parser.add_argument("--n-realizations", type=int, default=100)
     parser.add_argument("--repeats", type=int, default=2)
-    parser.add_argument("--n-spins", type=int, default=16_000)
+    parser.add_argument("--n-spins", type=int, default=16_384)
     parser.add_argument("--n-loops", type=int, default=345)
     parser.add_argument("--T-w", type=int, default=200)
     parser.add_argument("--equilibration-time", type=int, default=4000)
