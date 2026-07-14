@@ -1,24 +1,40 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rccn-evolution"
-version = "0.1.0"
-description = "RCCN simulations and in-silico evolution for adaptive fragility and antibiotic tolerance."
+version = "1.0.0"
+description = "Reproducible RCCN evolution simulations for adaptive fragility and antibiotic tolerance"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11,<3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-  { name = "Hagai Rappeport" }
+  { name = "Hagai Rappeport" },
+  { name = "Ben Havshush" },
+  { name = "Mor Nitzan" },
+  { name = "Nathalie Q. Balaban" },
 ]
 dependencies = [
-  "numpy>=1.23,<2",
-  "matplotlib>=3.7"
+  "numpy==1.26.4",
+  "scipy==1.12.0",
+  "matplotlib==3.8.4",
+  "torch==2.6.0",
 ]
 
 [project.optional-dependencies]
-gpu = ["torch>=2"]
-dev = ["pytest>=7", "torch>=2"]
+dev = ["pytest==8.2.2"]
+
+[project.scripts]
+rccn-evolution = "rccn_evolution.cli:main"
+
+[project.urls]
+Repository = "https://github.com/hrappeport-HUJI/RCCN_Evolution"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

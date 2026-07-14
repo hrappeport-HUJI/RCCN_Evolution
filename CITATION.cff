@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying manuscript and this repository."
+title: "RCCN Evolution"
+type: software
+version: 1.0.0
+date-released: 2026-07-14
+license: MIT
+repository-code: "https://github.com/hrappeport-HUJI/RCCN_Evolution"
+authors:
+  - family-names: Rappeport
+    given-names: Hagai
+  - family-names: Havshush
+    given-names: Ben
+  - family-names: Nitzan
+    given-names: Mor
+  - family-names: Balaban
+    given-names: Nathalie Q.
+preferred-citation:
+  type: article
+  title: "Adaptive Fragility: Evolution of Antibiotic Tolerance by Regulatory Network Disruption"
+  year: 2026
+  authors:
+    - family-names: Rappeport
+      given-names: Hagai
+    - family-names: Havshush
+      given-names: Ben
+    - family-names: Nitzan
+      given-names: Mor
+    - family-names: Balaban
+      given-names: Nathalie Q.

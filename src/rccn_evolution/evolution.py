@@ -2,238 +2,472 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable
+import csv
+import json
+import os
+from pathlib import Path
+import pickle
+import platform
+import time
+from typing import Any
 
 import numpy as np
 
-from .rccn import RCCNParameters, j_sigma, simulate_lag_times_batched
-
-
-@dataclass(frozen=True)
-class EvolutionConfig:
-    """Parameters for serial-dilution RCCN evolution."""
-
-    bottleneck_size: int = 2000
-    carrying_capacity: int = 50000
-    growth_rate: float = 0.2
-    mutation_rate: float = 5 / (50000 - 2000)
-    n_cycles: int = 100
-    antibiotic_duration: int | None = None
-    antibiotic_survival_floor: float = 0.05
-    max_growth_time: int | None = None
+from .kernel import simulate_population_lag_times
 
 
 @dataclass
 class EvolutionResult:
-    """Result returned by :func:`run_evolution`."""
-
-    J_dict: dict[int, np.ndarray]
+    output_dir: Path
+    dominant_genotype: int
+    dominant_j_path: Path
     population: np.ndarray
-    history: list[dict]
-
-    @property
-    def dominant_genotype(self) -> int:
-        return Counter(self.population.tolist()).most_common(1)[0][0]
-
-    @property
-    def dominant_J(self) -> np.ndarray:
-        return self.J_dict[self.dominant_genotype]
+    final_counts: dict[int, float]
+    history: list[dict[str, Any]]
 
 
-class RowColumnMutator:
-    """RCCN mutation: resample one row or column and rescale the matrix."""
-
-    def __init__(self, topology: np.ndarray, gamma: float = 1.5):
-        self.topology = np.asarray(topology)
-        self.sigma = j_sigma(len(self.topology), gamma=gamma)
-
-    def __call__(self, J: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        mutant = np.array(J, copy=True)
-        loop_i = rng.integers(len(self.topology))
-        new_connections = rng.normal(0.0, self.sigma, size=len(self.topology))
-        if rng.random() < 0.5:
-            mutant[loop_i, :] = new_connections
-        else:
-            mutant[:, loop_i] = new_connections
-
-        mutant = mutant - mutant.mean()
-        std = mutant.std()
-        if std > 0:
-            mutant = mutant / std * self.sigma
-        np.fill_diagonal(mutant, 0.0)
-        return mutant.astype(np.float32)
-
-
-def _lag_hist(lag_times: np.ndarray, max_t: int) -> np.ndarray:
+def _get_lag_hist(lag_times: np.ndarray, max_t: int) -> np.ndarray:
+    lag_times = lag_times.copy()
+    lag_times[lag_times > max_t] = -1
     alive = lag_times[lag_times >= 0]
-    alive = np.minimum(alive, max_t)
-    return np.bincount(alive.astype(np.int32), minlength=max_t + 1).astype(np.float32)
+    return np.bincount(alive, minlength=max_t + 1)
+
+
+def _generate_mutants(
+    n_mutations: int,
+    N: dict[int, np.ndarray],
+    parent: int,
+    f: dict[int, np.ndarray],
+    t: int,
+    T: int,
+    new_genotypes: list[int],
+) -> None:
+    cells_per_mutant = (N[parent][t + 1] - N[parent][t]) / (n_mutations + 1)
+    for child in new_genotypes:
+        N[child] = np.zeros(T, dtype=np.float32)
+        f[child] = np.zeros(T, dtype=np.int32)
+        N[parent][t + 1] -= cells_per_mutant
+        N[child][t + 1] += cells_per_mutant
 
 
 def _estimate_growth_time(
     genotypes: np.ndarray,
+    J_dict: dict[int, np.ndarray],
     lag_times: np.ndarray,
-    genotype_ids: list[int],
     growth_rate: float,
     carrying_capacity: int,
 ) -> int:
-    max_t = int(max(0, lag_times.max(initial=0)))
-    f = np.stack([_lag_hist(lag_times[genotypes == g], max_t) for g in genotype_ids])
-    N = np.zeros(len(genotype_ids), dtype=np.float64)
-    N_tot = 0.0
-    t = 0
-    while N_tot < carrying_capacity:
-        recovered = f[:, t] if t < f.shape[1] else 0.0
-        N = N * np.exp(growth_rate * (1 - N_tot / carrying_capacity)) + recovered
-        N_tot = float(np.ceil(N.sum()))
-        t += 1
-    return max(1, t)
+    total, t = 0, 0
+    max_t = int(np.max(lag_times))
+    N = np.zeros(len(J_dict))
+    f = np.stack(
+        [
+            _get_lag_hist(lag_times[genotypes == genotype], max_t=max_t)
+            for genotype in J_dict
+        ]
+    )
+    while total < carrying_capacity:
+        recovered = f[:, t] if t < f.shape[1] else 0
+        N = N * np.exp(growth_rate * (1 - total / carrying_capacity)) + recovered
+        total, t = np.ceil(np.sum(N)), t + 1
+    return t
 
 
-def logistic_growth(
+def legacy_ltee_growth(
     genotypes: np.ndarray,
+    J_dict: dict[int, np.ndarray],
     lag_times: np.ndarray,
+    *,
     growth_rate: float,
     mutation_rate: float,
     carrying_capacity: int,
-    next_genotype_id: int,
-    rng: np.random.Generator,
+    all_genotypes: set[int],
     max_time: int | None = None,
-) -> tuple[dict[int, float], dict[int, list[int]], int]:
-    """Grow lagged cells to carrying capacity and generate mutant genotypes."""
+) -> tuple[dict[int, np.ndarray], dict[int, list[int]]]:
+    """Faithful local copy of the supplied ``ltee_growth`` behavior."""
 
-    alive = lag_times >= 0
-    genotypes = genotypes[alive]
-    lag_times = lag_times[alive].copy()
-    if len(genotypes) == 0:
-        raise ValueError("all cells were killed before growth")
-
+    lag_times = lag_times.copy()
     positive = lag_times > 0
-    if np.any(positive):
-        lag_times[positive] -= lag_times[positive].min()
-
-    genotype_ids = sorted(np.unique(genotypes).tolist())
+    lag_times[positive] -= np.min(lag_times[positive])
     T = _estimate_growth_time(
-        genotypes, lag_times, genotype_ids, growth_rate, carrying_capacity
+        genotypes, J_dict, lag_times, growth_rate, carrying_capacity
     )
     if max_time is not None:
         T = min(T, max_time)
 
-    N = {g: np.zeros(T, dtype=np.float64) for g in genotype_ids}
+    N = {g: np.zeros(T, dtype=np.float32) for g in J_dict}
     f = {
-        g: _lag_hist(lag_times[genotypes == g], T)
-        for g in genotype_ids
+        g: _get_lag_hist(lag_times[genotypes == g], max_t=T)
+        for g in J_dict
     }
-    for g in genotype_ids:
+    for g in N:
         N[g][0] = f[g][0]
 
-    parent_mutant_dict: dict[int, list[int]] = {}
-
+    parent_mutants: dict[int, list[int]] = {}
     for t in range(T - 1):
-        N_tot = min(sum(N[g][t] for g in list(N)), carrying_capacity)
-        for g in list(N):
-            before = N[g][t]
-            N[g][t + 1] = before * np.exp(growth_rate * (1 - N_tot / carrying_capacity))
-            if t + 1 < len(f[g]):
-                N[g][t + 1] += f[g][t + 1]
+        total = min(sum(N[g][t] for g in J_dict), carrying_capacity)
+        new_mutants_this_step: dict[int, int] = {}
+        for g in J_dict:
+            N[g][t + 1] = (
+                N[g][t]
+                * np.exp(growth_rate * (1 - total / carrying_capacity))
+                + f[g][t + 1]
+            )
+            n_mutations = np.random.binomial(
+                n=N[g][t + 1] - N[g][t], p=mutation_rate
+            )
+            if n_mutations:
+                first = max(all_genotypes) + 1
+                children = list(range(first, first + n_mutations))
+                all_genotypes.update(children)
+                _generate_mutants(n_mutations, N, g, f, t, T, children)
+                parent_mutants.setdefault(g, []).extend(children)
+                new_mutants_this_step.update({child: g for child in children})
+        J_dict.update(
+            {
+                child: J_dict[new_mutants_this_step[child]]
+                for child in new_mutants_this_step
+            }
+        )
 
-            divisions = max(0, int(round(N[g][t + 1] - before)))
-            n_mutations = rng.binomial(divisions, mutation_rate) if divisions else 0
-            if not n_mutations:
-                continue
-
-            parent_mutant_dict.setdefault(g, [])
-            share = (N[g][t + 1] - before) / (n_mutations + 1)
-            for _ in range(n_mutations):
-                child = next_genotype_id
-                next_genotype_id += 1
-                parent_mutant_dict[g].append(child)
-                N[child] = np.zeros(T, dtype=np.float64)
-                f[child] = np.zeros(T, dtype=np.float64)
-                N[g][t + 1] -= share
-                N[child][t + 1] += share
-
-    final_counts = {g: float(N[g][-1]) for g in N}
-    return final_counts, parent_mutant_dict, next_genotype_id
+    # Intentionally preserve the legacy reporting behavior.
+    for g in J_dict:
+        N[g] += np.count_nonzero(genotypes == g)
+    return N, parent_mutants
 
 
-def _sample_population(
-    final_counts: dict[int, float],
-    bottleneck_size: int,
-    rng: np.random.Generator,
+def kill_antibiotic(
+    lag_times: np.ndarray,
+    antibiotic_start: int,
+    antibiotic_end: int,
+    *,
+    default_surviving_frac: float = 0.05,
 ) -> np.ndarray:
-    genotypes = np.array(list(final_counts), dtype=np.int32)
-    weights = np.array([final_counts[g] for g in genotypes], dtype=np.float64)
-    weights = weights / weights.sum()
-    return rng.choice(genotypes, size=bottleneck_size, replace=True, p=weights)
+    """Apply the supplied strict-open-interval antibiotic rule in-place."""
+
+    to_kill = (lag_times > antibiotic_start) & (lag_times < antibiotic_end)
+    if np.all(to_kill):
+        to_kill = np.argsort(lag_times)[
+            : int(len(lag_times) * (1 - default_surviving_frac))
+        ]
+    lag_times[to_kill] = -1
+    return lag_times
+
+
+def sample_population(
+    final_counts: dict[int, float],
+    sampled_population_size: int,
+    J_dict: dict[int, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    repeated = np.repeat(list(final_counts.keys()), list(final_counts.values()))
+    genotype_ids = np.random.choice(repeated, size=sampled_population_size)
+    Js = np.stack([J_dict[int(genotype)] for genotype in genotype_ids])
+    return genotype_ids, Js
+
+
+def j_sigma(n_loops: int) -> float:
+    return float(1.5 / np.sqrt(n_loops))
+
+
+class RowColumnMutator:
+    def __init__(self, topology: np.ndarray):
+        self.sigma = j_sigma(len(topology))
+        self.records: dict[int, dict[str, Any]] = {}
+
+    def mutate(
+        self,
+        J_dict: dict[int, np.ndarray],
+        parent_mutants: dict[int, list[int]],
+    ) -> None:
+        if not parent_mutants:
+            return
+        n_loops = next(iter(J_dict.values())).shape[-1]
+        for parent, children in parent_mutants.items():
+            for child in children:
+                mutant = np.copy(J_dict[parent])
+                loop_i = int(np.random.choice(n_loops))
+                connections = self.sigma * np.random.randn(n_loops)
+                row_column = int(np.random.choice(2))
+                if row_column:
+                    mutant[:, loop_i] = connections
+                else:
+                    mutant[loop_i, :] = connections
+                mutant = (
+                    (mutant - np.mean(mutant)) / np.std(mutant) * self.sigma
+                )
+                mutant[np.diag_indices(n_loops)] = 0
+                J_dict[child] = mutant.astype(np.float32)
+                self.records[child] = {
+                    "parent_id": int(parent),
+                    "mutated_node": loop_i,
+                    "mutated_connections": connections.astype(np.float64),
+                    "row_col_mutation": ["row", "col"][row_column],
+                }
+
+
+def _apply_mutation(
+    parent_j: np.ndarray,
+    record: dict[str, Any],
+    sigma: float,
+) -> np.ndarray:
+    mutant = np.copy(parent_j)
+    loop_i = int(record["mutated_node"])
+    connections = np.asarray(record["mutated_connections"])
+    if record["row_col_mutation"] == "col":
+        mutant[:, loop_i] = connections
+    else:
+        mutant[loop_i, :] = connections
+    mutant = (mutant - np.mean(mutant)) / np.std(mutant) * sigma
+    mutant[np.diag_indices(len(mutant))] = 0
+    return mutant.astype(np.float32)
+
+
+def reconstruct_j_dict(
+    ancestor_j: np.ndarray,
+    topology: np.ndarray,
+    genotype_ids: set[int],
+    mutation_records: dict[int, dict[str, Any]],
+) -> dict[int, np.ndarray]:
+    cache: dict[int, np.ndarray] = {0: np.asarray(ancestor_j, dtype=np.float32)}
+    sigma = j_sigma(len(topology))
+
+    def reconstruct(genotype: int) -> np.ndarray:
+        if genotype in cache:
+            return cache[genotype]
+        record = mutation_records[genotype]
+        parent = reconstruct(int(record["parent_id"]))
+        cache[genotype] = _apply_mutation(parent, record, sigma)
+        return cache[genotype]
+
+    for genotype in sorted(genotype_ids):
+        reconstruct(genotype)
+    return cache
+
+
+def _atomic_pickle(path: Path, value: Any) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("wb") as handle:
+        pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _environment_metadata() -> dict[str, Any]:
+    import torch
+
+    return {
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "torch": torch.__version__,
+        "torch_cuda_build": torch.version.cuda,
+        "cuda_available": torch.cuda.is_available(),
+        "cuda_device": torch.cuda.get_device_name(0)
+        if torch.cuda.is_available()
+        else None,
+    }
 
 
 def run_evolution(
-    initial_J: np.ndarray,
+    ancestor_j: np.ndarray,
     topology: np.ndarray,
-    config: EvolutionConfig,
-    rccn_params: RCCNParameters,
-    rng: np.random.Generator | None = None,
-    mutator: Callable[[np.ndarray, np.random.Generator], np.ndarray] | None = None,
-    progress_callback: Callable[[dict], None] | None = None,
+    *,
+    output_dir: str | Path,
+    seed: int,
+    tw_steps: int,
+    steps_per_hour: int,
+    ta_steps: int | None,
+    cycles: int,
+    bottleneck_size: int,
+    carrying_capacity: int,
+    growth_rate: float,
+    mutation_rate: float,
+    survival_floor: float,
+    equilibration_steps: int,
+    relaxation_steps: int,
+    spins_p: float,
+    device: str,
+    ancestor_j_source: str | None = None,
+    ancestor_j_sha256: str | None = None,
+    resume: bool = True,
 ) -> EvolutionResult:
-    """Run serial-dilution evolution starting from a single RCCN genotype."""
+    """Run the supplied evolution algorithm with resumable compact checkpoints."""
 
-    rng = np.random.default_rng() if rng is None else rng
-    mutator = RowColumnMutator(topology) if mutator is None else mutator
-    J_dict: dict[int, np.ndarray] = {0: np.asarray(initial_J, dtype=np.float32)}
-    population = np.zeros(config.bottleneck_size, dtype=np.int32)
-    next_genotype_id = 1
-    history: list[dict] = []
+    output_dir = Path(output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = output_dir / "checkpoint.pkl"
+    ancestor_j = np.asarray(ancestor_j, dtype=np.float32)
+    topology = np.asarray(topology, dtype=np.int32)
 
-    for cycle in range(1, config.n_cycles + 1):
-        Js = np.stack([J_dict[int(g)] for g in population], axis=0)
-        lag_times = simulate_lag_times_batched(
+    if resume and checkpoint_path.exists():
+        with checkpoint_path.open("rb") as handle:
+            checkpoint = pickle.load(handle)
+        if checkpoint["seed"] != seed or checkpoint["tw_steps"] != tw_steps:
+            raise ValueError("checkpoint does not match requested run")
+        if checkpoint["steps_per_hour"] != steps_per_hour:
+            raise ValueError("checkpoint time conversion does not match requested run")
+        if checkpoint["ta_steps"] != ta_steps or checkpoint["cycles"] != cycles:
+            raise ValueError("checkpoint antibiotic/cycle settings do not match")
+        start_cycle = int(checkpoint["cycle"])
+        population = checkpoint["population"]
+        all_genotypes = set(checkpoint["all_genotypes"])
+        history = checkpoint["history"]
+        final_counts = checkpoint["final_counts"]
+        mutator = RowColumnMutator(topology)
+        mutator.records = checkpoint["mutation_records"]
+        J_dict = reconstruct_j_dict(
+            ancestor_j, topology, all_genotypes, mutator.records
+        )
+        np.random.set_state(checkpoint["numpy_random_state"])
+    else:
+        np.random.seed(seed)
+        start_cycle = 0
+        population = np.zeros(bottleneck_size, dtype=np.uint32)
+        all_genotypes = {0}
+        history: list[dict[str, Any]] = []
+        final_counts: dict[int, float] = {0: float(bottleneck_size)}
+        J_dict = {0: ancestor_j}
+        mutator = RowColumnMutator(topology)
+
+    metadata = {
+        "seed": seed,
+        "ancestor_j_source": ancestor_j_source,
+        "ancestor_j_sha256": ancestor_j_sha256,
+        "steps_per_hour": steps_per_hour,
+        "tw_steps": tw_steps,
+        "tw_hours": tw_steps / steps_per_hour,
+        "ta_steps": ta_steps,
+        "ta_hours": None if ta_steps is None else ta_steps / steps_per_hour,
+        "cycles": cycles,
+        "bottleneck_size": bottleneck_size,
+        "carrying_capacity": carrying_capacity,
+        "growth_rate": growth_rate,
+        "mutation_rate": mutation_rate,
+        "survival_floor": survival_floor,
+        "equilibration_steps": equilibration_steps,
+        "relaxation_steps": relaxation_steps,
+        "spins_p": spins_p,
+        "device": device,
+        "legacy_semantics": True,
+        "environment": _environment_metadata(),
+    }
+    (output_dir / "metadata.json").write_text(
+        json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8"
+    )
+
+    for cycle in range(start_cycle + 1, cycles + 1):
+        cycle_start = time.monotonic()
+        Js = np.stack([J_dict[int(g)] for g in population])
+        lag_result = simulate_population_lag_times(
             Js,
             topology,
-            params=rccn_params,
-            rng=rng,
+            tw_steps=tw_steps,
+            equilibration_steps=equilibration_steps,
+            relaxation_steps=relaxation_steps,
+            spins_p=spins_p,
+            device=device,
         )
+        lag_steps = lag_result.lag_steps.copy()
+        mean_lag_before_killing = float(np.mean(lag_steps))
+        if ta_steps is not None:
+            kill_antibiotic(
+                lag_steps,
+                0,
+                ta_steps,
+                default_surviving_frac=survival_floor,
+            )
 
-        if config.antibiotic_duration is not None:
-            lag_times = lag_times.copy()
-            killed = lag_times < config.antibiotic_duration
-            if np.all(killed):
-                n_survivors = max(1, int(round(config.antibiotic_survival_floor * len(lag_times))))
-                survivor_idx = np.argsort(lag_times)[-n_survivors:]
-                killed[survivor_idx] = False
-            lag_times[killed] = -1
-
-        final_counts, parent_mutants, next_genotype_id = logistic_growth(
+        N, parent_mutants = legacy_ltee_growth(
             population,
-            lag_times,
-            growth_rate=config.growth_rate,
-            mutation_rate=config.mutation_rate,
-            carrying_capacity=config.carrying_capacity,
-            next_genotype_id=next_genotype_id,
-            rng=rng,
-            max_time=config.max_growth_time,
+            J_dict,
+            lag_steps,
+            growth_rate=growth_rate,
+            mutation_rate=mutation_rate,
+            carrying_capacity=carrying_capacity,
+            all_genotypes=all_genotypes,
         )
-
-        for parent, children in parent_mutants.items():
-            for child in children:
-                J_dict[child] = mutator(J_dict[parent], rng)
-
-        population = _sample_population(final_counts, config.bottleneck_size, rng)
-        counts = Counter(population.tolist())
+        mutator.mutate(J_dict, parent_mutants)
+        final_counts = {int(g): float(N[g][-1]) for g in N}
+        population, _ = sample_population(final_counts, bottleneck_size, J_dict)
+        sample_counts = Counter(int(g) for g in population)
+        dominant_sampled, dominant_sampled_count = sample_counts.most_common(1)[0]
+        dominant_pre = max(final_counts, key=lambda g: [final_counts[g]])
         history.append(
             {
                 "cycle": cycle,
-                "n_genotypes": len(counts),
-                "dominant_genotype": counts.most_common(1)[0][0],
-                "dominant_fraction": counts.most_common(1)[0][1] / len(population),
-                "mean_lag_before_killing": float(np.mean(lag_times[lag_times >= 0]))
-                if np.any(lag_times >= 0)
-                else np.nan,
+                "elapsed_seconds": round(time.monotonic() - cycle_start, 3),
+                "n_genotypes_total": len(all_genotypes),
+                "n_genotypes_sampled": len(sample_counts),
                 "n_new_mutants": sum(len(v) for v in parent_mutants.values()),
+                "dominant_pre_bottleneck": dominant_pre,
+                "dominant_pre_bottleneck_count": final_counts[dominant_pre],
+                "dominant_sampled": dominant_sampled,
+                "dominant_sampled_fraction": dominant_sampled_count / len(population),
+                "mean_lag_steps_before_killing": mean_lag_before_killing,
+                "n_survivors_after_killing": int(np.count_nonzero(lag_steps >= 0)),
             }
         )
-        if progress_callback is not None:
-            progress_callback(history[-1])
 
-    return EvolutionResult(J_dict=J_dict, population=population, history=history)
+        checkpoint = {
+            "seed": seed,
+            "steps_per_hour": steps_per_hour,
+            "tw_steps": tw_steps,
+            "ta_steps": ta_steps,
+            "cycles": cycles,
+            "cycle": cycle,
+            "population": population,
+            "all_genotypes": sorted(all_genotypes),
+            "history": history,
+            "final_counts": final_counts,
+            "mutation_records": mutator.records,
+            "numpy_random_state": np.random.get_state(),
+        }
+        _atomic_pickle(checkpoint_path, checkpoint)
+        _write_csv(output_dir / "history.csv", history)
+        print(json.dumps({"event": "cycle_complete", **history[-1]}), flush=True)
+
+    dominant = max(final_counts, key=lambda g: [final_counts[g]])
+    dominant_j_path = output_dir / "dominant_J.npy"
+    np.save(dominant_j_path, J_dict[dominant])
+    np.save(output_dir / "final_population.npy", population)
+    with (output_dir / "mutation_records.pkl").open("wb") as handle:
+        pickle.dump(mutator.records, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    _write_csv(
+        output_dir / "final_counts.csv",
+        [
+            {"genotype": genotype, "count": count}
+            for genotype, count in sorted(
+                final_counts.items(), key=lambda item: item[1], reverse=True
+            )
+        ],
+    )
+    (output_dir / "complete.json").write_text(
+        json.dumps(
+            {
+                "status": "complete",
+                "dominant_genotype": dominant,
+                "dominant_count": final_counts[dominant],
+                "cycles": cycles,
+            },
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    return EvolutionResult(
+        output_dir=output_dir,
+        dominant_genotype=dominant,
+        dominant_j_path=dominant_j_path,
+        population=population,
+        final_counts=final_counts,
+        history=history,
+    )
