@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install locked environment
+        run: uv sync --extra dev --frozen
+      - name: Verify canonical inputs
+        run: uv run rccn-evolution verify
+      - name: Test
+        env:
+          MPLCONFIGDIR: /tmp/rccn-mpl
+        run: uv run pytest -q
+      - name: CPU smoke workflow
+        env:
+          MPLCONFIGDIR: /tmp/rccn-mpl
+        run: uv run rccn-evolution smoke --device cpu --fresh --output-dir outputs/ci-smoke

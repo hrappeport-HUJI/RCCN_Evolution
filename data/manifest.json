@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "files": {
+    "topology_1.npy": {
+      "purpose": "Canonical RCCN loop-size topology",
+      "dtype": "int32",
+      "shape": [345],
+      "n_loops": 345,
+      "n_spins": 16384,
+      "sha256": "56964f3d5e4b3cc744dd314c1e864fab79c4990ceb585fef91a4ce5b8040a4d3"
+    },
+    "topology_1_J_1.npy": {
+      "purpose": "Canonical aging ancestor connection matrix",
+      "dtype": "float32",
+      "shape": [345, 345],
+      "zero_diagonal": true,
+      "sha256": "22e883998ee901f0e5e399e78ed6bd2587d17ed7ae61448d6b8f490e027e3a6e"
+    }
+  }
+}
