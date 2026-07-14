@@ -66,8 +66,8 @@ Its principal settings are:
 | Aging assay | 2,000 realizations at `T_w` = 2, 5, 8, 10, 12, 15, 20 h |
 
 The lag time is the first recovery-time mean-loop-magnetization crossing at or
-below zero. Antibiotic killing uses the supplied strict interval
-`0 < lag_steps < T_antb_steps`; `T_antb=0` disables killing. The supplied 5%
+below zero. Antibiotic killing uses the left-closed interval
+`0 <= lag_steps < T_antb_steps`; `T_antb=0` disables killing. The supplied 5%
 survival floor is applied only if the interval would kill the entire
 population. See [reproducibility details](docs/reproducibility.md).
 

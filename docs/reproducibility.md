@@ -20,11 +20,13 @@ the supplied kernel's boundary convention.
 
 ## Evolution semantics
 
-The implementation deliberately preserves the supplied code's behavior:
+The implementation preserves the supplied code's behavior except for the
+documented inclusive antibiotic lower-bound correction:
 
 1. Sample one lag per member of the 1,000-cell bottleneck population.
-2. For positive `T_antb`, kill cells with the strict condition
-   `0 < lag_steps < T_antb_steps`. `T_antb=0` performs no killing.
+2. For positive `T_antb`, kill cells with the left-closed condition
+   `0 <= lag_steps < T_antb_steps`. Thus zero-lag cells are killed;
+   `T_antb=0` performs no killing.
 3. If that condition would kill every cell, retain the longest-lag 5%.
 4. Grow to a carrying capacity of 50,000 with growth rate 0.2.
 5. Draw mutations with probability `5 / (50000 - 1000)` per new cell.

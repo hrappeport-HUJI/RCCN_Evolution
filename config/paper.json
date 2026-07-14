@@ -36,9 +36,12 @@
   },
   "legacy_semantics": {
     "lag_definition": "first mean-loop-magnetization crossing at or below zero",
-    "antibiotic_interval": "0 < lag_steps < ta_steps",
+    "antibiotic_interval": "0 <= lag_steps < ta_steps",
     "survival_floor_only_on_total_extinction": true,
     "add_starting_cells_to_reported_growth_counts": true,
     "dominant_genotype_source": "final pre-bottleneck population counts"
+  },
+  "documented_corrections": {
+    "antibiotic_lower_boundary": "inclusive: zero-lag cells are killed"
   }
 }
