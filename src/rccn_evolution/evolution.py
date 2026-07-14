@@ -143,9 +143,9 @@ def kill_antibiotic(
     *,
     default_surviving_frac: float = 0.05,
 ) -> np.ndarray:
-    """Apply the supplied strict-open-interval antibiotic rule in-place."""
+    """Kill cells whose lag is in the left-closed antibiotic interval."""
 
-    to_kill = (lag_times > antibiotic_start) & (lag_times < antibiotic_end)
+    to_kill = (lag_times >= antibiotic_start) & (lag_times < antibiotic_end)
     if np.all(to_kill):
         to_kill = np.argsort(lag_times)[
             : int(len(lag_times) * (1 - default_surviving_frac))
@@ -358,6 +358,9 @@ def run_evolution(
         "spins_p": spins_p,
         "device": device,
         "legacy_semantics": True,
+        "documented_corrections": {
+            "antibiotic_lower_boundary_inclusive": True,
+        },
         "environment": _environment_metadata(),
     }
     (output_dir / "metadata.json").write_text(

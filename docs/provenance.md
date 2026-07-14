@@ -21,7 +21,8 @@ Packaging changes are intentional but do not alter the frozen model:
 - author-machine paths, implicit `git pull`, runtime probes, unused topologies,
   exploratory matrices, and generated run dumps are excluded.
 
-The behavior that might otherwise look accidental—strict antibiotic
-boundaries, the total-extinction survival floor, zero-crossing lag, and legacy
-growth counts—is declared in `config/paper.json`, documented, and covered by
-tests.
+The total-extinction survival floor, zero-crossing lag, right-open antibiotic
+boundary, and legacy growth counts are declared in `config/paper.json`,
+documented, and covered by tests. The antibiotic lower boundary is an explicit
+correction: zero-lag cells are exposed and killed (`0 <= lag < T_antb`) rather
+than surviving under the supplied script's strict-open condition.

@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 
 from rccn_evolution.evolution import (
@@ -52,7 +54,7 @@ def test_growth_matches_supplied_code_with_dead_cell():
 def test_antibiotic_interval_and_total_extinction_floor():
     lags = np.asarray([0, 1, 19, 20, 21], dtype=np.int32)
     kill_antibiotic(lags, 0, 20)
-    assert np.array_equal(lags, [0, -1, -1, 20, 21])
+    assert np.array_equal(lags, [-1, -1, -1, 20, 21])
 
     all_killed = np.asarray([1, 2, 3, 4], dtype=np.int32)
     kill_antibiotic(all_killed, 0, 10, default_surviving_frac=0.05)
@@ -119,3 +121,7 @@ def test_complete_seeded_toy_evolution_is_reproducible(tmp_path):
     assert np.array_equal(
         np.load(first.dominant_j_path), np.load(second.dominant_j_path)
     )
+    metadata = json.loads((first.output_dir / "metadata.json").read_text())
+    assert metadata["documented_corrections"] == {
+        "antibiotic_lower_boundary_inclusive": True
+    }

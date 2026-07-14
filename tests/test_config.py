@@ -38,6 +38,13 @@ def test_paper_manifest_freezes_the_evolution_protocol():
     assert config.evolution.mutation_rate == 5 / (50000 - 1000)
     assert config.rccn.equilibration_steps == 2000
     assert config.rccn.relaxation_steps == 4000
+    assert (
+        config.raw["legacy_semantics"]["antibiotic_interval"]
+        == "0 <= lag_steps < ta_steps"
+    )
+    assert config.raw["documented_corrections"] == {
+        "antibiotic_lower_boundary": "inclusive: zero-lag cells are killed"
+    }
 
 
 def test_data_manifest_matches_tracked_arrays():
