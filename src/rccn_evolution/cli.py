@@ -17,15 +17,17 @@ def _parse_hours(text: str) -> tuple[float, ...]:
     return tuple(float(part) for part in text.split(",") if part.strip())
 
 
-def _evolution_kwargs(config: ExperimentConfig, device: str) -> dict:
+def _evolution_kwargs(
+    config: ExperimentConfig, device: str, *, cycles: int
+) -> dict:
     evo = config.evolution
     return {
         "tw_steps": config.hours_to_steps(evo.train_tw_hours),
         "steps_per_hour": config.steps_per_hour,
-        "cycles": evo.cycles,
+        "cycles": cycles,
         "bottleneck_size": evo.bottleneck_size,
         "carrying_capacity": evo.carrying_capacity,
-        "growth_rate": evo.growth_rate,
+        "growth_rate_per_step": config.growth_rate_per_step,
         "mutation_rate": evo.mutation_rate,
         "survival_floor": evo.antibiotic_survival_floor,
         "equilibration_steps": config.rccn.equilibration_steps,
@@ -79,7 +81,7 @@ def command_evolve_wt(args: argparse.Namespace) -> None:
     config = load_config(args.config)
     config.verify_inputs()
     topology = np.load(config.topology_path)
-    ancestor_j = np.load(config.ancestor_j_path)
+    ancestor_j = np.load(config.aging_ancestor_j_path)
     seed = stable_seed(config.root_seed, "evolve_wt", "replicate", args.replicate)
     result = run_evolution(
         ancestor_j,
@@ -87,10 +89,12 @@ def command_evolve_wt(args: argparse.Namespace) -> None:
         output_dir=args.output_dir,
         seed=seed,
         ta_steps=None,
-        ancestor_j_source=str(config.ancestor_j_path),
-        ancestor_j_sha256=config.ancestor_j_sha256,
+        ancestor_j_source=str(config.aging_ancestor_j_path),
+        ancestor_j_sha256=config.aging_ancestor_j_sha256,
         resume=args.resume,
-        **_evolution_kwargs(config, args.device),
+        **_evolution_kwargs(
+            config, args.device, cycles=config.evolution.wt_cycles
+        ),
     )
     _characterize_if_requested(
         args,
@@ -120,7 +124,11 @@ def command_evolve_tbl(args: argparse.Namespace) -> None:
     if not 1 <= args.replicate <= config.tbl_replicates:
         raise ValueError(f"replicate must be 1..{config.tbl_replicates}")
     topology = np.load(config.topology_path)
-    ancestor_j_path = Path(args.ancestor_j).resolve()
+    ancestor_j_path = (
+        Path(args.ancestor_j).resolve()
+        if args.ancestor_j
+        else config.nonaging_wt_j_path
+    )
     ancestor_j = np.load(ancestor_j_path)
     seed = stable_seed(
         config.root_seed,
@@ -139,7 +147,9 @@ def command_evolve_tbl(args: argparse.Namespace) -> None:
         ancestor_j_source=str(ancestor_j_path),
         ancestor_j_sha256=sha256_file(ancestor_j_path),
         resume=args.resume,
-        **_evolution_kwargs(config, args.device),
+        **_evolution_kwargs(
+            config, args.device, cycles=config.evolution.tbl_cycles
+        ),
     )
     _characterize_if_requested(
         args,
@@ -206,7 +216,7 @@ def command_smoke(args: argparse.Namespace) -> None:
         cycles=2,
         bottleneck_size=8,
         carrying_capacity=30,
-        growth_rate=0.2,
+        growth_rate_per_step=0.2,
         mutation_rate=0.05,
         survival_floor=0.05,
         equilibration_steps=10,
@@ -259,7 +269,10 @@ def build_parser() -> argparse.ArgumentParser:
     wt.set_defaults(func=command_evolve_wt)
 
     tbl = subparsers.add_parser("evolve-tbl", help="evolve one RCCN-TBL run")
-    tbl.add_argument("--ancestor-j", required=True)
+    tbl.add_argument(
+        "--ancestor-j",
+        help="non-aging WT matrix (default: the verified WT70 reference)",
+    )
     tbl.add_argument("--ta-hours", type=float, required=True)
     tbl.add_argument("--replicate", type=int, required=True)
     tbl.add_argument("--output-dir", required=True)

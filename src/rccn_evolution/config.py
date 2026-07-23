@@ -22,9 +22,10 @@ class EvolutionConfig:
     train_tw_hours: float
     bottleneck_size: int
     carrying_capacity: int
-    growth_rate: float
+    growth_rate_per_hour: float
     average_mutations_per_cycle: float
-    cycles: int
+    wt_cycles: int
+    tbl_cycles: int
     antibiotic_survival_floor: float
 
     @property
@@ -49,9 +50,11 @@ class ExperimentConfig:
     root_seed: int
     steps_per_hour: int
     topology_path: Path
-    ancestor_j_path: Path
+    aging_ancestor_j_path: Path
+    nonaging_wt_j_path: Path
     topology_sha256: str
-    ancestor_j_sha256: str
+    aging_ancestor_j_sha256: str
+    nonaging_wt_j_sha256: str
     rccn: RCCNConfig
     evolution: EvolutionConfig
     aging_assay: AgingAssayConfig
@@ -72,16 +75,26 @@ class ExperimentConfig:
     def steps_to_hours(self, steps: int | np.ndarray) -> float | np.ndarray:
         return np.asarray(steps) / self.steps_per_hour
 
+    @property
+    def growth_rate_per_step(self) -> float:
+        """Convert the configured physical growth rate to one RCCN step."""
+
+        return self.evolution.growth_rate_per_hour / self.steps_per_hour
+
     def verify_inputs(self) -> dict[str, Any]:
         topology_hash = sha256_file(self.topology_path)
-        ancestor_hash = sha256_file(self.ancestor_j_path)
+        ancestor_hash = sha256_file(self.aging_ancestor_j_path)
+        wt_hash = sha256_file(self.nonaging_wt_j_path)
         if topology_hash != self.topology_sha256:
             raise ValueError(f"topology checksum mismatch: {topology_hash}")
-        if ancestor_hash != self.ancestor_j_sha256:
+        if ancestor_hash != self.aging_ancestor_j_sha256:
             raise ValueError(f"ancestor J checksum mismatch: {ancestor_hash}")
+        if wt_hash != self.nonaging_wt_j_sha256:
+            raise ValueError(f"non-aging WT J checksum mismatch: {wt_hash}")
 
         topology = np.load(self.topology_path)
-        ancestor_j = np.load(self.ancestor_j_path)
+        ancestor_j = np.load(self.aging_ancestor_j_path)
+        nonaging_wt_j = np.load(self.nonaging_wt_j_path)
         if topology.shape != (345,):
             raise ValueError(f"expected 345 loops, found {topology.shape}")
         if int(topology.sum()) != 16384:
@@ -90,14 +103,21 @@ class ExperimentConfig:
             raise ValueError(f"unexpected ancestor J shape {ancestor_j.shape}")
         if np.count_nonzero(np.diag(ancestor_j)):
             raise ValueError("ancestor J diagonal is not zero")
+        if nonaging_wt_j.shape != (345, 345):
+            raise ValueError(f"unexpected non-aging WT J shape {nonaging_wt_j.shape}")
+        if np.count_nonzero(np.diag(nonaging_wt_j)):
+            raise ValueError("non-aging WT J diagonal is not zero")
 
         return {
             "topology_sha256": topology_hash,
-            "ancestor_j_sha256": ancestor_hash,
+            "aging_ancestor_j_sha256": ancestor_hash,
+            "nonaging_wt_j_sha256": wt_hash,
             "n_loops": len(topology),
             "n_spins": int(topology.sum()),
-            "ancestor_j_shape": list(ancestor_j.shape),
-            "ancestor_j_dtype": str(ancestor_j.dtype),
+            "aging_ancestor_j_shape": list(ancestor_j.shape),
+            "aging_ancestor_j_dtype": str(ancestor_j.dtype),
+            "nonaging_wt_j_shape": list(nonaging_wt_j.shape),
+            "nonaging_wt_j_dtype": str(nonaging_wt_j.dtype),
         }
 
 
@@ -125,9 +145,11 @@ def load_config(path: str | Path = "config/paper.json") -> ExperimentConfig:
         root_seed=int(raw["root_seed"]),
         steps_per_hour=int(raw["steps_per_hour"]),
         topology_path=(root / inputs["topology"]).resolve(),
-        ancestor_j_path=(root / inputs["ancestor_j"]).resolve(),
+        aging_ancestor_j_path=(root / inputs["aging_ancestor_j"]).resolve(),
+        nonaging_wt_j_path=(root / inputs["nonaging_wt_j"]).resolve(),
         topology_sha256=inputs["topology_sha256"],
-        ancestor_j_sha256=inputs["ancestor_j_sha256"],
+        aging_ancestor_j_sha256=inputs["aging_ancestor_j_sha256"],
+        nonaging_wt_j_sha256=inputs["nonaging_wt_j_sha256"],
         rccn=RCCNConfig(**rccn),
         evolution=EvolutionConfig(**evolution),
         aging_assay=AgingAssayConfig(

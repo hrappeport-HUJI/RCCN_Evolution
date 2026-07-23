@@ -1,13 +1,20 @@
 {
   "schema_version": 1,
-  "experiment_id": "adaptive_fragility_paper",
-  "root_seed": 20260714,
-  "steps_per_hour": 20,
+  "experiment_id": "aa3_wt70_nonaging_examples",
+  "root_seed": 20260722,
+  "steps_per_hour": 15,
+  "unit_conventions": {
+    "durations": "hours",
+    "growth_rate": "per hour",
+    "growth_rate_conversion": "growth_rate_per_step = growth_rate_per_hour / steps_per_hour"
+  },
   "inputs": {
     "topology": "data/topology_1.npy",
-    "ancestor_j": "data/topology_1_J_1.npy",
+    "aging_ancestor_j": "data/aa3_aging_ancestor.npy",
+    "nonaging_wt_j": "data/aa3_wt70_nonaging.npy",
     "topology_sha256": "56964f3d5e4b3cc744dd314c1e864fab79c4990ceb585fef91a4ce5b8040a4d3",
-    "ancestor_j_sha256": "22e883998ee901f0e5e399e78ed6bd2587d17ed7ae61448d6b8f490e027e3a6e"
+    "aging_ancestor_j_sha256": "b8a78f098ff0d20ba261c70b5507224abdb839464604385ed97edf9fecefafa6",
+    "nonaging_wt_j_sha256": "77372276954762ff56e89671ed69a731e569d4e42fc912b8cf7cc0123fbc7042"
   },
   "rccn": {
     "equilibration_steps": 2000,
@@ -16,23 +23,24 @@
     "spins_p": 0.5
   },
   "evolution": {
-    "train_tw_hours": 10,
+    "train_tw_hours": 12,
     "bottleneck_size": 1000,
     "carrying_capacity": 50000,
-    "growth_rate": 0.2,
+    "growth_rate_per_hour": 2.0,
     "average_mutations_per_cycle": 5,
-    "cycles": 200,
+    "wt_cycles": 70,
+    "tbl_cycles": 100,
     "antibiotic_survival_floor": 0.05
   },
   "aging_assay": {
-    "tw_hours": [2, 5, 8, 10, 12, 15, 20],
-    "n_realizations": 2000,
-    "bootstrap_replicates": 2000
+    "tw_hours": [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24],
+    "n_realizations": 500,
+    "bootstrap_replicates": 500
   },
   "wt_candidates": 3,
   "tbl": {
     "ta_hours": [1, 2, 3, 4, 5, 6, 7, 8],
-    "replicates_per_condition": 3
+    "replicates_per_condition": 5
   },
   "legacy_semantics": {
     "lag_definition": "first mean-loop-magnetization crossing at or below zero",

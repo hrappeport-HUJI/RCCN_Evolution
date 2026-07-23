@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Run the paper's two-stage RCCN evolution workflow.
+"""Evolve non-aging RCCN-WT candidates and RCCN-TBL1--8 lineages.
 
 Stage 1 starts from the tracked aging ancestor, assays it, evolves three
-no-antibiotic RCCN-WT candidates, and prepares their comparison plots.  The
-workflow then stops for manual selection.  Stage 2 starts all RCCN-TBL1--8
-runs from the selected candidate.
+no-antibiotic RCCN-WT candidates, and prepares their comparison plots. Stage 2
+starts five RCCN-TBL1--8 lineages from the included, verified non-aging WT70
+example by default. Pass ``--wt-j`` to use a different manually validated WT.
 
 Every underlying evolution command is checkpointed and resumes by default.
 Use ``--dry-run`` to inspect the complete command matrix without computing.
@@ -42,7 +42,7 @@ def wt_commands(config_path: Path, output_root: Path, device: str) -> list[list[
             config_path,
             "aging",
             "--j",
-            str(config.ancestor_j_path),
+            str(config.aging_ancestor_j_path),
             "--output-dir",
             str(ancestor_dir),
             "--label",
@@ -93,7 +93,21 @@ def tbl_commands(
     device: str,
 ) -> list[list[str]]:
     config = load_config(config_path)
-    commands: list[list[str]] = []
+    wt_aging_dir = output_root / "nonaging_wt_aging"
+    commands: list[list[str]] = [
+        _cli(
+            config_path,
+            "aging",
+            "--j",
+            str(selected_wt_j),
+            "--output-dir",
+            str(wt_aging_dir),
+            "--label",
+            "Non-aging WT",
+            "--device",
+            device,
+        )
+    ]
     for ta_hours in config.tbl_ta_hours:
         ta_label = f"{ta_hours:g}"
         for replicate in range(1, config.tbl_replicates + 1):
@@ -126,7 +140,7 @@ def tbl_commands(
             "--tbl-dir",
             str(output_root / "tbl"),
             "--wt-aging-dir",
-            str(selected_wt_j.parent / "aging"),
+            str(wt_aging_dir),
             "--output-dir",
             str(output_root / "tbl_analysis"),
         )
@@ -154,7 +168,11 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="stage", required=True)
     subparsers.add_parser("wt", help="assay the ancestor and evolve three WT candidates")
     tbl = subparsers.add_parser("tbl", help="evolve TBL1--8 from a selected WT")
-    tbl.add_argument("--wt-j", type=Path, required=True, help="selected dominant_J.npy")
+    tbl.add_argument(
+        "--wt-j",
+        type=Path,
+        help="validated non-aging WT matrix (default: included WT70 example)",
+    )
     return parser
 
 
@@ -165,8 +183,13 @@ def main() -> None:
     if args.stage == "wt":
         commands = wt_commands(config_path, output_root, args.device)
     else:
-        selected_wt_j = args.wt_j.expanduser().resolve()
-        if not args.dry_run and not selected_wt_j.is_file():
+        config = load_config(config_path)
+        selected_wt_j = (
+            args.wt_j.expanduser().resolve()
+            if args.wt_j
+            else config.nonaging_wt_j_path
+        )
+        if not selected_wt_j.is_file():
             raise FileNotFoundError(selected_wt_j)
         commands = tbl_commands(
             config_path, output_root, selected_wt_j, args.device
@@ -174,8 +197,9 @@ def main() -> None:
     _run(commands, dry_run=args.dry_run, output_root=output_root)
     if args.stage == "wt":
         print(
-            "\nStop here and inspect outputs/paper/wt_selection. "
-            "Run the tbl stage only after selecting one candidate."
+            "\nInspect the WT-selection outputs before using a newly evolved "
+            "candidate. The tbl stage defaults to the separately verified "
+            "non-aging WT70 matrix in the manifest."
         )
 
 

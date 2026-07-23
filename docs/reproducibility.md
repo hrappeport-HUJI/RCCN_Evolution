@@ -8,9 +8,15 @@ panels.
 
 ## Time and dynamics
 
-The public unit is hours. The paper manifest fixes 20 synchronous RCCN updates
-per hour, so the training starvation duration `T_w=10 h` is 200 updates and
-`T_antb=1,...,8 h` is 20,...,160 updates.
+The public unit is hours. The default manifest fixes 15 synchronous RCCN
+updates per hour, so the training starvation duration `T_w=12 h` is 180
+updates and `T_antb=1,...,8 h` is 15,...,120 updates.
+
+The growth rate is also specified in physical units: `2.0 h^-1`. The
+configuration loader derives the simulation value as
+`growth_rate_per_step = 2.0 / 15`. Both values are written to each run's
+metadata, avoiding an implicit change in physical growth when the time
+conversion changes.
 
 Each lag realization uses 2,000 equilibration updates, the specified positive
 field during starvation, and at most 4,000 recovery updates. Recovery is the
@@ -28,7 +34,8 @@ documented inclusive antibiotic lower-bound correction:
    `0 <= lag_steps < T_antb_steps`. Thus zero-lag cells are killed;
    `T_antb=0` performs no killing.
 3. If that condition would kill every cell, retain the longest-lag 5%.
-4. Grow to a carrying capacity of 50,000 with growth rate 0.2.
+4. Grow to a carrying capacity of 50,000 with growth rate `2/15` per RCCN
+   step (`2.0 h^-1`).
 5. Draw mutations with probability `5 / (50000 - 1000)` per new cell.
 6. Mutate one randomly selected row or column, renormalize `J`, and zero its
    diagonal.
@@ -41,15 +48,25 @@ These conventions are tested rather than silently corrected.
 
 ## Randomness and checkpoints
 
-The root seed is 20260714. Stage, replicate, antibiotic duration, and assay
+The root seed is 20260722. Stage, replicate, antibiotic duration, and assay
 labels derive deterministic 32-bit seeds. WT candidates share the same
 per-`T_w` initial-spin seeds during characterization, enabling fair comparison
 without coupling their evolution histories.
 
 Every cycle atomically replaces `checkpoint.pkl` after saving the NumPy random
 state, compact mutation lineage, population, counts, and history. A resumed run
-validates seed, time conversion, `T_w`, `T_antb`, and requested cycle count
-before continuing.
+validates seed, time conversion, `T_w`, `T_antb`, physical growth rate, and
+requested cycle count before continuing.
+
+## Frozen example matrices
+
+The default aging input is AA_3 (formerly generated candidate 17). The bundled
+non-aging reference is the exact dominant matrix from WT lineage 3 at
+generation 70 under the default condition. It was selected in the completed
+`wt_tbl_transient_param_search_20260720` experiment and then used as the source
+for the AA_3 duration panel. Their full SHA-256 digests and source fields are
+stored in `data/manifest.json`; `rccn-evolution verify` checks both matrices
+before any configured command runs.
 
 ## Exact versus statistical reproduction
 

@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from rccn_evolution.evolution import (
     RowColumnMutator,
@@ -92,7 +93,7 @@ def test_complete_seeded_toy_evolution_is_reproducible(tmp_path):
         cycles=3,
         bottleneck_size=8,
         carrying_capacity=30,
-        growth_rate=0.2,
+        growth_rate_per_step=0.2,
         mutation_rate=0.05,
         survival_floor=0.05,
         equilibration_steps=10,
@@ -122,6 +123,16 @@ def test_complete_seeded_toy_evolution_is_reproducible(tmp_path):
         np.load(first.dominant_j_path), np.load(second.dominant_j_path)
     )
     metadata = json.loads((first.output_dir / "metadata.json").read_text())
+    assert metadata["growth_rate_per_hour"] == 4.0
+    assert metadata["growth_rate_per_step"] == 0.2
     assert metadata["documented_corrections"] == {
         "antibiotic_lower_boundary_inclusive": True
     }
+
+    with pytest.raises(ValueError, match="checkpoint growth rate"):
+        run_evolution(
+            ancestor,
+            topology,
+            output_dir=tmp_path / "first",
+            **{**common, "growth_rate_per_step": 0.1},
+        )

@@ -289,7 +289,7 @@ def run_evolution(
     cycles: int,
     bottleneck_size: int,
     carrying_capacity: int,
-    growth_rate: float,
+    growth_rate_per_step: float,
     mutation_rate: float,
     survival_floor: float,
     equilibration_steps: int,
@@ -317,6 +317,13 @@ def run_evolution(
             raise ValueError("checkpoint time conversion does not match requested run")
         if checkpoint["ta_steps"] != ta_steps or checkpoint["cycles"] != cycles:
             raise ValueError("checkpoint antibiotic/cycle settings do not match")
+        checkpoint_growth_rate = checkpoint.get(
+            "growth_rate_per_step", checkpoint.get("growth_rate")
+        )
+        if checkpoint_growth_rate is None or not np.isclose(
+            checkpoint_growth_rate, growth_rate_per_step
+        ):
+            raise ValueError("checkpoint growth rate does not match requested run")
         start_cycle = int(checkpoint["cycle"])
         population = checkpoint["population"]
         all_genotypes = set(checkpoint["all_genotypes"])
@@ -350,7 +357,11 @@ def run_evolution(
         "cycles": cycles,
         "bottleneck_size": bottleneck_size,
         "carrying_capacity": carrying_capacity,
-        "growth_rate": growth_rate,
+        "growth_rate_per_hour": growth_rate_per_step * steps_per_hour,
+        "growth_rate_per_step": growth_rate_per_step,
+        "growth_rate_conversion": (
+            "growth_rate_per_step = growth_rate_per_hour / steps_per_hour"
+        ),
         "mutation_rate": mutation_rate,
         "survival_floor": survival_floor,
         "equilibration_steps": equilibration_steps,
@@ -393,7 +404,7 @@ def run_evolution(
             population,
             J_dict,
             lag_steps,
-            growth_rate=growth_rate,
+            growth_rate=growth_rate_per_step,
             mutation_rate=mutation_rate,
             carrying_capacity=carrying_capacity,
             all_genotypes=all_genotypes,
@@ -426,6 +437,7 @@ def run_evolution(
             "tw_steps": tw_steps,
             "ta_steps": ta_steps,
             "cycles": cycles,
+            "growth_rate_per_step": growth_rate_per_step,
             "cycle": cycle,
             "population": population,
             "all_genotypes": sorted(all_genotypes),

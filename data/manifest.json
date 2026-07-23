@@ -10,11 +10,38 @@
       "sha256": "56964f3d5e4b3cc744dd314c1e864fab79c4990ceb585fef91a4ce5b8040a4d3"
     },
     "topology_1_J_1.npy": {
-      "purpose": "Canonical aging ancestor connection matrix",
+      "purpose": "Original supplied aging ancestor connection matrix (AA_1)",
       "dtype": "float32",
       "shape": [345, 345],
       "zero_diagonal": true,
       "sha256": "22e883998ee901f0e5e399e78ed6bd2587d17ed7ae61448d6b8f490e027e3a6e"
+    },
+    "aa3_aging_ancestor.npy": {
+      "purpose": "AA_3 aging ancestor used by the non-aging WT/TBL example",
+      "former_id": "candidate_0017",
+      "generation_seed": 1680124975,
+      "dtype": "float32",
+      "shape": [345, 345],
+      "zero_diagonal": true,
+      "sha256": "b8a78f098ff0d20ba261c70b5507224abdb839464604385ed97edf9fecefafa6"
+    },
+    "aa3_wt70_nonaging.npy": {
+      "purpose": "Frozen non-aging WT70 source used by the TBL duration experiment",
+      "source_experiment": "wt_tbl_transient_param_search_20260720",
+      "source_path": "refinement/wt/AA_3/tw_12h_growth_2_sph_15/replicate_3/milestones/cycle_0070/dominant_J.npy",
+      "used_by_experiment": "aa3_wt70_tbl_duration_panel_20260722",
+      "condition": {
+        "aging_ancestor": "AA_3",
+        "training_tw_hours": 12,
+        "growth_rate_per_hour": 2.0,
+        "steps_per_hour": 15,
+        "lineage": 3,
+        "generation": 70
+      },
+      "dtype": "float32",
+      "shape": [345, 345],
+      "zero_diagonal": true,
+      "sha256": "77372276954762ff56e89671ed69a731e569d4e42fc912b8cf7cc0123fbc7042"
     }
   }
 }
