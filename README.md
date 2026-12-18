@@ -44,9 +44,39 @@ uv run pytest -q
 uv run rccn-evolution smoke --device cpu --fresh --output-dir outputs/smoke
 ```
 
-The smoke run is small enough for a CPU. Paper-scale evolution should use an
-NVIDIA GPU and `--device cuda`; requesting CUDA fails explicitly if CUDA is not
-available.
+For paper-scale simulations we recommend an NVIDIA GPU with CUDA support.
+The `--device cuda` option requires an available CUDA device.
+
+### Tested system and typical times
+
+We tested the CPU demo on macOS 26.2 (Apple M1 Pro, 16 GB RAM) with
+Python 3.11.14 and uv 0.9.13. The full dependency versions are pinned in
+[uv.lock](uv.lock). No special hardware is needed for the demo.
+
+- **Installation.** With Python and uv already installed, the successful
+  `uv sync --extra dev --frozen` run took 12 seconds, including downloads
+  of the six remaining packages after a network timeout. With all packages
+  cached, installation into a new environment took 0.4 seconds (median of
+  three runs). First-time installation depends on connection speed.
+- **Demo.** The `smoke` command took 19 seconds on first use and 1-2 seconds
+  on repeat runs. It generates a small synthetic network, prints
+  `"status": "complete"` on success and writes `history.csv`, `complete.json`
+  and other outputs to `outputs/smoke/`. The `--fresh` option clears that
+  directory before each run.
+
+### Using your own inputs
+
+The software accepts network arrays only. To use
+your own compatible arrays, copy `config/paper.json` to `config/custom.json`.
+In the copy, set `inputs.topology` and `inputs.ancestor_j` to the paths of
+your NumPy files relative to the repository root. Set `inputs.topology_sha256`
+and `inputs.ancestor_j_sha256` to their respective SHA-256 hashes. See
+[data/README.md](data/README.md) for the required dimensions.
+
+Run `uv run rccn-evolution --config config/custom.json verify` to check the
+files. Use the same `--config config/custom.json` option before the subcommand
+for runs with those inputs. The self-contained demo always generates its own
+inputs.
 
 ## Paper protocol
 
